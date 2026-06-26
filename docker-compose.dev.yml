@@ -1,0 +1,64 @@
+version: "3.8"
+name: mern-dev
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend.dev
+    container_name: chat-app-frontend-dev
+    env_file:
+      - ./frontend/.env.development
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    networks:
+      - chat-app-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend.dev
+    container_name: chat-app-backend-dev
+    env_file:
+      - ./backend/.env.development
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${DB_NAME}?authSource=admin
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    ports:
+      - "5000:5000"
+    depends_on:
+      - mongo
+    networks:
+      - chat-app-network
+      - chat-db-network
+
+  mongo:
+    image: mongo:8.0
+    container_name: mongodb-dev
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+    networks:
+      - chat-db-network
+
+volumes:
+  mongo_data:
+
+networks:
+  chat-app-network:
+    driver: bridge
+  chat-db-network:
+    driver: bridge
+    internal: true

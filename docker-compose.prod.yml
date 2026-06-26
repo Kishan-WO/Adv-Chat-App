@@ -1,0 +1,102 @@
+name: mern-prod
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend.prod
+    container_name: chat-app-frontend
+    restart: no
+    env_file:
+      - ./frontend/.env.production
+    volumes:
+      - frontend_build:/app/dist
+    networks:
+      - chat-app-network
+    command: ["npm", "run", "build"]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.backend.prod
+    container_name: chat-app-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env.production
+    environment:
+      MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/${DB_NAME}?authSource=admin
+    expose:
+      - "${PORT:-5000}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'node -e "fetch(''http://127.0.0.1:5000/health'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - logs_data:/app/logs
+    networks:
+      - chat-app-network
+      - chat-db-network
+
+  mongo:
+    image: mongo:8.0
+    container_name: mongodb
+    restart: unless-stopped
+    expose:
+      - "27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'mongosh --username $$MONGO_INITDB_ROOT_USERNAME --password $$MONGO_INITDB_ROOT_PASSWORD --eval ''db.runCommand("ping").ok'' --quiet',
+        ]
+      interval: 10s # Frequency of checks
+      timeout: 5s # Time to wait for a response
+      retries: 5 # Number of failures before marking "unhealthy"
+      start_period: 30s # Grace period for the DB to initialize
+    networks:
+      - chat-db-network
+
+  nginx:
+    image: nginx:1.29.6-alpine
+    container_name: chat-app-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80" # HTTP
+      - "443:443" # HTTPS
+    volumes:
+      - frontend_build:/usr/share/nginx/html:ro
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro # for https
+    depends_on:
+      frontend:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
+    networks:
+      - chat-app-network
+
+volumes:
+  mongo_data:
+  logs_data:
+  frontend_build:
+
+networks:
+  chat-app-network:
+    driver: bridge
+  chat-db-network:
+    driver: bridge
+    internal: true
